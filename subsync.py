@@ -293,6 +293,26 @@ def set_ffmpeg_dir(path):
             cfg = load_config(); cfg['ffmpeg_dir'] = d; save_config(cfg); _TOOL_CACHE.clear(); return d
     raise RuntimeError("En esa carpeta no hay %s." % exe)
 
+# palabras del TITULO de una pista que delatan su idioma (para MKV sin etiqueta de idioma, como "Inglés DTS HD 5.1")
+TITLE_LANGS = (('jpn', ('japones', 'japonés', 'japanese', 'jpn', 'nihongo', '日本語')),
+               ('eng', ('ingles', 'inglés', 'english', 'eng')),
+               ('spa', ('espanol', 'español', 'castellano', 'spanish', 'latino', 'spa')),
+               ('fre', ('frances', 'francés', 'french', 'francais', 'français')),
+               ('ger', ('aleman', 'alemán', 'german', 'deutsch')),
+               ('ita', ('italiano', 'italian')),
+               ('por', ('portugues', 'portugués', 'portuguese')),
+               ('kor', ('coreano', 'korean')),
+               ('chi', ('chino', 'chinese', 'mandarin', 'mandarín', 'cantonese', 'cantones', 'cantonés')),
+               ('rus', ('ruso', 'russian')))
+
+def lang_from_title(title):
+    """idioma (codigo de 3 letras) deducido de un titulo de pista como 'Inglés DTS HD 5.1'; '' si no hay pistas claras"""
+    t = (title or '').lower(); found = []
+    for code, words in TITLE_LANGS:
+        for w in words:
+            if re.search(r'(?<![^\W\d_])' + re.escape(w) + r'(?![^\W\d_])', t): found.append(code); break
+    return found[0] if len(found) == 1 else ''     # si el titulo nombra dos idiomas, no me arriesgo
+
 def probe_audio(path):
     r = run_cancellable([find_tool('ffprobe'), '-v', 'error', '-print_format', 'json', '-show_streams', '-select_streams', 'a', path],
                        capture_output=True, **_no_window())
@@ -300,8 +320,9 @@ def probe_audio(path):
     st = json.loads(r.stdout.decode('utf-8', 'replace')).get('streams', [])
     out = []
     for n, s in enumerate(st):
-        out.append(dict(n=n, index=s.get('index'), codec=s.get('codec_name'), ch=int(s.get('channels') or 2),
-                        lang=(s.get('tags') or {}).get('language', ''), title=(s.get('tags') or {}).get('title', '')))
+        tags = s.get('tags') or {}; lang = tags.get('language', ''); title = tags.get('title', '')
+        if lang.lower() in ('', 'und', 'unk'): lang = lang_from_title(title) or lang       # sin etiqueta de idioma: lo deduzco del titulo
+        out.append(dict(n=n, index=s.get('index'), codec=s.get('codec_name'), ch=int(s.get('channels') or 2), lang=lang, title=title))
     return out
 
 def choose_stream(streams, lang='jpn', track=None):

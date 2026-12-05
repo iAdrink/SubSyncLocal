@@ -27,7 +27,8 @@ programa convierte la voz a esa línea de tiempo antes de alinear (opción «Tie
 - Ventana con **procesamiento por lotes**: varios archivos a la vez o una carpeta de vídeos y otra de subtítulos.
   Se emparejan solos por temporada y episodio (`04x02`, `S04E02`, `Serie 02`…) y una pestaña **Emparejado**
   muestra qué vídeo va con qué subtítulo antes de empezar.
-- **Selector de pista de audio** (automática por idioma, `jpn` por defecto, o la que elijas).
+- **Selector de pista de audio** (automática por idioma, `jpn` por defecto, o la que elijas). Si el MKV no trae etiqueta de
+  idioma, se deduce del título de la pista («Inglés DTS HD 5.1», «English», «Castellano»…).
 - **Formato de salida**: igual que el original, solo SRT o solo ASS (conserva cursiva, negrita, subrayado y color).
 - Avisos de fiabilidad al terminar cada episodio (poca coincidencia, desfase poco claro, tramos con desfase residual).
 - Arrastrar y soltar dentro de la ventana (opcional, con `tkinterdnd2`).
@@ -47,6 +48,7 @@ programa convierte la voz a esa línea de tiempo antes de alinear (opción «Tie
 - **Revisar tramos a mano**: en «Frases que faltan» puedes escribir minutos concretos (`12:53-13:05`, o solo `12:53` para
   ese momento y los 20 s siguientes) y Whisper escucha justo ahí, sin depender del detector de voz. Útil con ruido de fondo
   (música, ambiente), donde la voz no se detecta sola. Solo se revisa lo que no tenga ya subtítulo.
+  Funciona aunque la sincronización tenga avisos de desfase: en ese caso se revisan solo esos tramos, no el resto de la película.
 - El **original detectado** se puede seleccionar y copiar (cuadro de solo lectura, «Copiar original» y «Copiar todos»).
 
 ## Requisitos

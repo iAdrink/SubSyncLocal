@@ -474,12 +474,17 @@ def process(S, media, stream, mode, a, cues, rep, opts, log, outdir, stem):
     """Devuelve la lista de lineas (con las nuevas anadidas si procede). No toca nada si no faltan frases."""
     cfg = get_cfg(S, opts)
     if not cfg['enabled']: return cues
-    if rep['cov_final'] < 0.45 or rep['warnings']:
+    ranges = opts.get('fill_ranges') or []
+    unreliable = bool(rep['warnings'])
+    # sin tramos pedidos a mano, una sincronización con avisos no es base para buscar frases en toda la película.
+    # Con tramos a mano se sigue (solo la cobertura de voz muy baja los bloquea), pero solo se miran esos tramos.
+    if rep['cov_final'] < 0.45 or (unreliable and not ranges):
         log("  frases que faltan: no las busco porque la sincronización no es fiable (revisa los avisos de arriba)"); return cues
+    if unreliable:
+        log("  AVISO: la sincronización tiene avisos; reviso solo los tramos que has pedido a mano, no el resto de la película")
     t0 = time.time(); P = opts.get('prog') or (lambda *x: None)
     P(0.52, 'Buscando voz sin subtítulo')
-    gaps = find_gaps(S, cues, a, cfg['min_gap'])
-    ranges = opts.get('fill_ranges') or []
+    gaps = [] if unreliable else find_gaps(S, cues, a, cfg['min_gap'])
     if ranges:
         fg_ = forced_gaps(S, cues, a, ranges)
         log("  tramos que has pedido revisar a mano: %s" % ", ".join("%s-%s" % (_mmss(x), _mmss(y)) for x, y in ranges))
