@@ -33,6 +33,7 @@ programa convierte la voz a esa línea de tiempo antes de alinear (opción «Tie
 - Avisos de fiabilidad al terminar cada episodio (poca coincidencia, desfase poco claro, tramos con desfase residual).
 - Arrastrar y soltar dentro de la ventana (opcional, con `tkinterdnd2`).
 - **Progreso en la barra de tareas de Windows**: el botón del programa muestra la barra verde con el porcentaje (amarillo si espera tu respuesta en la ventana de revisión), igual que qBittorrent o JDownloader. Sin dependencias extra.
+- En la ventana de **frases que faltan** puedes seleccionar varias líneas arrastrando con el ratón (o con Mayús/Ctrl) y usar «Marcar»/«Desmarcar» solo sobre esa selección (con 0 o 1 líneas seleccionadas actúan sobre todas); la barra espaciadora también marca o desmarca la selección.
 - Uso por **línea de comandos** además de la ventana.
 - **Disquete (volver a guardar)**: a la derecha de «Sincronizar». Si borras por error un subtítulo ya sincronizado sin haber
   cerrado el programa, el disquete lo restaura, idéntico al original y sin volver a procesar el audio. Mientras no hay nada

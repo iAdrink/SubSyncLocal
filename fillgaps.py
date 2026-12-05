@@ -713,7 +713,7 @@ def review_dialog(parent, items, ctx, col):
     tools = ttk.Frame(top); tools.pack(side='bottom', fill='x', pady=(2, 0))
     ed = ttk.Frame(top); ed.pack(side='bottom', fill='x', pady=(8, 0))
     fr = ttk.Frame(top); fr.pack(side='top', fill='both', expand=True, pady=(8, 0))
-    tree = ttk.Treeview(fr, columns=('ok', 't', 'jp', 'es'), show='headings', selectmode='browse', style='Rev.Treeview')
+    tree = ttk.Treeview(fr, columns=('ok', 't', 'jp', 'es'), show='headings', selectmode='extended', style='Rev.Treeview')
     for c, t, w, stc in (('ok', '✓', 46, False), ('t', 'Minuto', 84, False), ('jp', 'Original (lo que se oye)', 420, True), ('es', 'Traducción que se añadirá', 520, True)):
         tree.heading(c, text=t); tree.column(c, width=w, minwidth=w if not stc else 120, stretch=stc, anchor='center' if c in ('ok', 't') else 'w')
     sb = ttk.Scrollbar(fr, orient='vertical', command=tree.yview); tree.configure(yscrollcommand=sb.set)
@@ -759,8 +759,13 @@ def review_dialog(parent, items, ctx, col):
     box = tk.Text(ed, height=3, wrap='word', bg=col['panel'], fg=col['fg'], insertbackground=col['fg'], relief='flat',
                   highlightthickness=1, highlightbackground='#3f4147', highlightcolor=col['accent'], font=('Segoe UI', 11), padx=6, pady=4)
     box.pack(fill='x', pady=(2, 0))
+    def sel_all():
+        return sorted(int(x) for x in tree.selection())
     def sel_index():
-        s_ = tree.selection(); return int(s_[0]) if s_ else None
+        s_ = tree.selection()
+        if not s_: return None
+        f_ = tree.focus()
+        return int(f_) if f_ in s_ else int(s_[0])     # con varias seleccionadas, el editor muestra la última pulsada
     def on_select(_e=None):
         i = sel_index(); state['sel'] = i
         obox.delete('1.0', 'end')
@@ -781,10 +786,17 @@ def review_dialog(parent, items, ctx, col):
         row = tree.identify_row(e.y)
         if row and tree.identify_column(e.x) == '#1': toggle(int(row))
     def on_space(_e=None):
-        i = sel_index()
-        if i is not None: toggle(i)
+        ss = sel_all()
+        if len(ss) > 1:                                # varias: si alguna está sin marcar se marcan todas, si no se desmarcan
+            v = not all(items[i]['apply'] for i in ss)
+            for i in ss: items[i]['apply'] = v and bool((items[i]['es'] or '').strip()); refresh(i)
+        elif ss: toggle(ss[0])
         return 'break'
-    tree.bind('<<TreeviewSelect>>', on_select); tree.bind('<Button-1>', on_click, add='+'); tree.bind('<space>', on_space); box.bind('<KeyRelease>', on_edit)
+    def on_select_ex(_e=None):
+        on_select(); n = len(sel_all())
+        b_on.configure(text="Marcar seleccionadas (%d)" % n if n > 1 else "Marcar todas")
+        b_off.configure(text="Desmarcar seleccionadas (%d)" % n if n > 1 else "Desmarcar todas")
+    tree.bind('<<TreeviewSelect>>', on_select_ex); tree.bind('<Button-1>', on_click, add='+'); tree.bind('<space>', on_space); box.bind('<KeyRelease>', on_edit)
     def listen():
         i = state['sel']
         if i is None: return
@@ -809,17 +821,19 @@ def review_dialog(parent, items, ctx, col):
         dlg.clipboard_clear(); dlg.clipboard_append(txt); dlg.update(); msg.set("Copiados %d originales." % len(visible()))
     tree.bind('<Control-c>', lambda e: copy_orig())
     def mark(v):
-        for i in visible():
+        ss = sel_all(); part = len(ss) > 1             # con 2 o más líneas seleccionadas solo se tocan esas; con 0 o 1, todas
+        for i in (ss if part else visible()):
             it = items[i]
             it['apply'] = v and bool((it['es'] or '').strip()); refresh(i)
-        tree.update_idletasks(); msg.set("Todas marcadas." if v else "Todas desmarcadas.")
+        tree.update_idletasks()
+        msg.set(("%d seleccionadas " % len(ss) if part else "Todas ") + ("marcadas." if v else "desmarcadas."))
     ttk.Button(tools, text="▶ Escuchar", command=listen).pack(side='left')
     ttk.Button(tools, text="Copiar original", command=copy_orig).pack(side='left', padx=(6, 0))
     ttk.Button(tools, text="Copiar todos los originales", command=copy_all).pack(side='left', padx=(6, 0))
     ttk.Button(tools, text="Volver a la traducción local", command=lambda: use('es_local')).pack(side='left', padx=(6, 0))
     ttk.Button(tools, text="Usar la traducción de la IA", command=lambda: use('es_ext')).pack(side='left', padx=(6, 0))
-    ttk.Button(tools, text="Marcar todas", command=lambda: mark(True)).pack(side='right')
-    ttk.Button(tools, text="Desmarcar todas", command=lambda: mark(False)).pack(side='right', padx=(0, 6))
+    b_on = ttk.Button(tools, text="Marcar todas", command=lambda: mark(True)); b_on.pack(side='right')
+    b_off = ttk.Button(tools, text="Desmarcar todas", command=lambda: mark(False)); b_off.pack(side='right', padx=(0, 6))
     # ---- prompt para IA externa
     kv = tk.StringVar(value=next((k for k, v in KIND_CHOICES.items() if v == ctx.get('kind')), list(KIND_CHOICES)[1]))
     def on_kind(_e=None):
