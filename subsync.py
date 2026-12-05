@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-SubSync Local - sincroniza subtitulos (SRT/ASS) contra el AUDIO real de un video, en local.
+SubSync Local - sincroniza subtítulos (SRT/ASS) contra el AUDIO real de un vídeo, en local.
 
-Metodo (sin transcripcion ni internet):
+Método (sin transcripción ni internet):
   1. ffmpeg extrae el audio (canal central si es 5.1) y se calcula, cada 10 ms, donde hay voz.
-  2. Busqueda global de desfase + cambio de velocidad (25<->23.976<->24 fps, etc.), hasta +-5 min.
-  3. Deteccion de saltos/cortes y derivas por tramos (Viterbi), en dos niveles (grueso y fino).
-  4. Ajuste de inicio/fin de cada linea al arranque/final real de la voz.
+  2. Búsqueda global de desfase + cambio de velocidad (25<->23.976<->24 fps, etc.), hasta +-5 min.
+  3. Detección de saltos/cortes y derivas por tramos (Viterbi), en dos niveles (grueso y fino).
+  4. Ajuste de inicio/fin de cada línea al arranque/final real de la voz.
 Solo necesita: Python 3.8+, numpy y ffmpeg/ffprobe (en el PATH o junto a este script).
 """
 import os, sys, re, math, shutil, subprocess, json, time, argparse, threading, queue
@@ -132,7 +132,7 @@ def write_ass_like(path, cues, meta):
     with open(path, 'wb') as f: f.write(b'\xef\xbb\xbf' + '\r\n'.join(lines).encode('utf-8'))
 
 def srt_to_ass_text(t):
-    """texto de SRT -> texto de ASS: saltos de linea y etiquetas <i> <b> <u> <font color>"""
+    """texto de SRT -> texto de ASS: saltos de línea y etiquetas <i> <b> <u> <font color>"""
     t = t.replace('\r', '').replace('\n', '\\N')
     for tag, on, off in (('i', '{\\i1}', '{\\i0}'), ('b', '{\\b1}', '{\\b0}'), ('u', '{\\u1}', '{\\u0}')):
         t = re.sub(r'<%s>' % tag, lambda m, on=on: on, t, flags=re.I)
@@ -225,8 +225,8 @@ def save_config(cfg):
     return None
 
 def _windows_registry_path_dirs():
-    """PATH actual segun el registro de Windows (usuario + sistema). Un proceso hereda el PATH del que lo lanza
-    y no ve los cambios hechos despues; el registro si tiene siempre el valor actual."""
+    """PATH actual según el registro de Windows (usuario + sistema). Un proceso hereda el PATH del que lo lanza
+    y no ve los cambios hechos después; el registro si tiene siempre el valor actual."""
     if os.name != 'nt': return []
     dirs = []
     try:
@@ -282,8 +282,8 @@ def find_tool(name):
         p = os.path.join(d, exe)
         if os.path.isfile(p):
             _TOOL_CACHE[name] = p; return p
-    raise RuntimeError("No encuentro %s. Instala ffmpeg, o indica su carpeta (en la ventana: boton 'Buscar ffmpeg...'; "
-                       "en linea de comandos: --ffmpeg-dir CARPETA), o copia %s junto a subsync.py." % (name, exe))
+    raise RuntimeError("No encuentro %s. Instala ffmpeg, o indica su carpeta (en la ventana: botón 'Buscar ffmpeg...'; "
+                       "en línea de comandos: --ffmpeg-dir CARPETA), o copia %s junto a subsync.py." % (name, exe))
 
 def set_ffmpeg_dir(path):
     """acepta la carpeta que contiene ffmpeg/ffprobe, o su carpeta padre (con subcarpeta bin)"""
@@ -306,7 +306,7 @@ TITLE_LANGS = (('jpn', ('japones', 'japonés', 'japanese', 'jpn', 'nihongo', '�
                ('rus', ('ruso', 'russian')))
 
 def lang_from_title(title):
-    """idioma (codigo de 3 letras) deducido de un titulo de pista como 'Inglés DTS HD 5.1'; '' si no hay pistas claras"""
+    """idioma (código de 3 letras) deducido de un título de pista como 'Inglés DTS HD 5.1'; '' si no hay pistas claras"""
     t = (title or '').lower(); found = []
     for code, words in TITLE_LANGS:
         for w in words:
@@ -367,7 +367,7 @@ def speech_activity(db):
     return np.clip(a, 0, 1)
 
 def packet_pts(path, n):
-    """tiempos (pts) de los paquetes de la pista de audio n, segun el contenedor"""
+    """tiempos (pts) de los paquetes de la pista de audio n, según el contenedor"""
     r = run_cancellable([find_tool('ffprobe'), '-v', 'error', '-select_streams', 'a:%d' % n, '-show_entries', 'packet=pts_time',
                         '-of', 'csv=p=0', path], capture_output=True, **_no_window())
     vals = []
@@ -379,20 +379,20 @@ def packet_pts(path, n):
     return np.array(sorted(vals))
 
 def to_container_timeline(a, pts, log, force=False):
-    """Pasa la actividad de voz (tiempo decodificado, contiguo) a la linea de tiempo del contenedor (la que usa el
-    reproductor para sincronizar video, audio y subtitulos). Si los pts del audio estan estirados (p.ej. 0.1 % por
-    24 -> 23.976 fps), el audio decodificado en bruto NO coincide con el video; esto lo corrige."""
+    """Pasa la actividad de voz (tiempo decodificado, contiguo) a la línea de tiempo del contenedor (la que usa el
+    reproductor para sincronizar vídeo, audio y subtítulos). Si los pts del audio están estirados (p.ej. 0.1 % por
+    24 -> 23.976 fps), el audio decodificado en bruto NO coincide con el vídeo; esto lo corrige."""
     n = len(pts)
     if n < 100: return a
     ddec = len(a) * FR; pk = ddec / n
     nom = np.arange(n) * pk
     stretch = (pts[-1] - pts[0]) - nom[-1]
     if abs(stretch) < 0.05 and not force:
-        log("  tiempos del audio coherentes con el contenedor (estiramiento %+.2f s): sin correccion" % stretch); return a
+        log("  tiempos del audio coherentes con el contenedor (estiramiento %+.2f s): sin corrección" % stretch); return a
     T = np.arange(0, pts[-1] + pk, FR)
     wt = np.interp(T, pts, nom + 0.0)
     idx = np.clip(np.round(wt / FR).astype(np.int64), 0, len(a) - 1)
-    log("  audio estirado en el contenedor: %+.2f s al final (%.3f %%); sincronizo contra la linea de tiempo del video" % (stretch, 100 * stretch / ddec))
+    log("  audio estirado en el contenedor: %+.2f s al final (%.3f %%); sincronizo contra la línea de tiempo del vídeo" % (stretch, 100 * stretch / ddec))
     return a[idx]
 
 def speech_segments(a, thr=0.5, min_len=0.12, merge_gap=0.18):
@@ -472,7 +472,7 @@ def fit_global(S, E, a, log):
     second = float(tot[far].max()) if far.any() else 0.0
     peak_ratio = best[0] / max(second, 1e-6) if best[0] > 0 else 0.0
     rho0, d0 = best[1], best[2]
-    log("  busqueda amplia: velocidad x%.5f, desfase %+.1f s (pico/segundo pico = %.1f)" % (1 + rho0, d0, peak_ratio))
+    log("  búsqueda amplia: velocidad x%.5f, desfase %+.1f s (pico/segundo pico = %.1f)" % (1 + rho0, d0, peak_ratio))
     # fino 1
     bestf = (-1e18, rho0, d0)
     offs = np.arange(d0 - 1.5, d0 + 1.5 + 1e-9, 0.02)
@@ -561,7 +561,7 @@ def align_cues(cues, a, log, do_snap=True, allow_cuts=True):
     S = np.array([c['s'] for c in cues]); E = np.array([c['e'] for c in cues])
     sign = np.array([c['sign'] for c in cues]); tl = np.array([len(c['text']) for c in cues])
     use = ~sign
-    if use.sum() < 15: raise RuntimeError("Muy pocas lineas de dialogo (%d) para sincronizar de forma fiable." % use.sum())
+    if use.sum() < 15: raise RuntimeError("Muy pocas líneas de diálogo (%d) para sincronizar de forma fiable." % use.sum())
     rho, d0, peak = fit_global(S[use], E[use], a, log)
     S1, E1 = warp_arrays(S, E, rho, d0)
     log("  ajuste global: velocidad x%.5f (%+.3f %%), desfase %+.2f s" % (1 + rho, rho * 100, d0))
@@ -589,9 +589,9 @@ def align_cues(cues, a, log, do_snap=True, allow_cuts=True):
 def sync_one(media, sub, outdir, opts, log):
     t0 = time.time(); P = opts.get('prog') or (lambda *x: None)
     P(0.02, 'Leyendo subtítulo y audio')
-    log("Subtitulo: %s" % os.path.basename(sub)); log("Audio:     %s" % os.path.basename(media))
+    log("Subtítulo: %s" % os.path.basename(sub)); log("Audio:     %s" % os.path.basename(media))
     cues, meta = load_subs(sub)
-    if not cues: raise RuntimeError("No he podido leer lineas del subtitulo.")
+    if not cues: raise RuntimeError("No he podido leer líneas del subtítulo.")
     streams = probe_audio(media); st = choose_stream(streams, opts.get('lang', 'jpn'), opts.get('track'))
     log("  pista de audio %d (%s%s, %d canales)" % (st['n'], st['lang'] or '?', ' - ' + st['title'] if st['title'] else '', st['ch']))
     mode = 'mix' if opts.get('mix') else 'center'
@@ -599,7 +599,7 @@ def sync_one(media, sub, outdir, opts, log):
     db = extract_db(media, st, mode)
     P(0.30, 'Detectando voz')
     if mode == 'center' and st['ch'] >= 3 and np.percentile(db, 95) < 25:
-        log("  canal central casi vacio; uso mezcla completa"); db = extract_db(media, st, 'mix')
+        log("  canal central casi vacío; uso mezcla completa"); db = extract_db(media, st, 'mix')
     a = speech_activity(db)
     if opts.get('timeline', 'container') == 'container':
         a = to_container_timeline(a, packet_pts(media, st['n']), log)
@@ -626,7 +626,7 @@ def sync_one(media, sub, outdir, opts, log):
         outs.append(p)
     if want_srt:
         p = os.path.join(outdir, stem + '.srt'); write_srt(p, [c for c in cues]); outs.append(p)
-    log("  cobertura de voz %.0f %% -> %.0f %% | bordes ajustados: %d/%d | desfase residual max %.2f s | %.0f s" % (
+    log("  cobertura de voz %.0f %% -> %.0f %% | bordes ajustados: %d/%d | desfase residual máx. %.2f s | %.0f s" % (
         rep['cov_orig'] * 100, rep['cov_final'] * 100, rep['snapped'], rep['n'], rep['residual_max'] or 0, time.time() - t0))
     for w in rep['warnings']: log("  AVISO: " + w)
     for p in outs: log("  -> " + p)
@@ -667,7 +667,7 @@ def looks_cjk(path):
     return cjk / len(letters) > 0.3
 
 def plan_pairs(medias, subs):
-    """Empareja videos/audios con subtitulos por temporada+episodio.
+    """Empareja videos/audios con subtítulos por temporada+episodio.
     Devuelve dict(pairs=[(media, sub, notas)], no_sub=[media], no_media=[sub], ignored=[(media, motivo)])"""
     medias = sorted(set(medias)); subs = sorted(set(subs)); ignored = []
     # varios archivos del mismo episodio (p.ej. .mkv y su .mka): se usa uno solo (prefiero el de solo audio, mas ligero)
@@ -696,21 +696,21 @@ def plan_pairs(medias, subs):
             return (same_season, 1 if cjk_cache[x] else 0, x)
         cand.sort(key=rank)
         notes = ""
-        if len(cand) > 1: notes = "hay %d subtitulos candidatos; uso este (otros: %s)" % (len(cand), ', '.join(os.path.basename(c) for c in cand[1:3]))
+        if len(cand) > 1: notes = "hay %d subtítulos candidatos; uso este (otros: %s)" % (len(cand), ', '.join(os.path.basename(c) for c in cand[1:3]))
         pairs.append((m, cand[0], notes)); used.add(cand[0])
     # Sin numero de episodio (peliculas, etc.): si solo queda un video y un subtitulo se emparejan; si hay varios, por parecido de nombre
     left_m = [m for m in no_sub if episode_key(m)[1] is None]
     left_s = [s_ for s_ in subs if s_ not in used]
     if left_m and left_s:
         if len(left_m) == 1 and len(left_s) == 1:
-            pairs.append((left_m[0], left_s[0], "sin numero de episodio: unico video y unico subtitulo")); used.add(left_s[0]); no_sub.remove(left_m[0])
+            pairs.append((left_m[0], left_s[0], "sin número de episodio: único vídeo y único subtítulo")); used.add(left_s[0]); no_sub.remove(left_m[0])
         else:
             import difflib
             def _norm(x): return re.sub(r'[^a-z0-9]+', ' ', os.path.splitext(os.path.basename(x))[0].lower()).strip()
             scored = sorted(((difflib.SequenceMatcher(None, _norm(m), _norm(s_)).ratio(), m, s_) for m in left_m for s_ in left_s), reverse=True)
             for r, m, s_ in scored:
                 if r < 0.6 or m not in no_sub or s_ in used: continue
-                pairs.append((m, s_, "sin numero de episodio: emparejado por parecido de nombre (%.0f %%)" % (r * 100))); used.add(s_); no_sub.remove(m)
+                pairs.append((m, s_, "sin número de episodio: emparejado por parecido de nombre (%.0f %%)" % (r * 100))); used.add(s_); no_sub.remove(m)
     return dict(pairs=pairs, no_sub=no_sub, no_media=[s_ for s_ in subs if s_ not in used], ignored=ignored)
 
 def pair_files(medias, subs):
@@ -741,14 +741,14 @@ def run_jobs(paths, outdir, opts, log, recursive=False):
     def log(m): check_cancel(); _log0(m)
     medias, subs = collect(paths, recursive)
     if not medias or not subs:
-        raise RuntimeError("Necesito al menos un video/audio y un subtitulo (encontrados: %d video/audio, %d subtitulos)." % (len(medias), len(subs)))
+        raise RuntimeError("Necesito al menos un vídeo/audio y un subtítulo (encontrados: %d vídeo/audio, %d subtítulos)." % (len(medias), len(subs)))
     plan = plan_pairs(medias, subs)
     log("Parejas encontradas: %d" % len(plan['pairs']))
     for m, s_, note in plan['pairs']:
         log("  %s  <->  %s%s" % (os.path.basename(m), os.path.basename(s_), ("   [" + note + "]") if note else ""))
     for m, why in plan['ignored']: log("  ignorado: %s (%s)" % (os.path.basename(m), why))
-    for m in plan['no_sub']: log("  SIN subtitulo: " + os.path.basename(m))
-    for s_ in plan['no_media']: log("  subtitulo sin video: " + os.path.basename(s_))
+    for m in plan['no_sub']: log("  SIN subtítulo: " + os.path.basename(m))
+    for s_ in plan['no_media']: log("  subtítulo sin vídeo: " + os.path.basename(s_))
     reports = []; n = len(plan['pairs'])
     for i, (m, s_, _) in enumerate(plan['pairs'], 1):
         log("\n[%d/%d]" % (i, n))
@@ -782,7 +782,7 @@ def _clean_title(s):
     return re.sub(r'\s+', ' ', s).strip(' -–—_.,:;([{')
 
 def group_info(media):
-    """(clave, etiqueta) del grupo de un archivo: serie + temporada, o el titulo si no tiene numero de episodio (pelicula)"""
+    """(clave, etiqueta) del grupo de un archivo: serie + temporada, o el título si no tiene número de episodio (película)"""
     n = os.path.splitext(os.path.basename(media))[0]
     season, ep = episode_key(media)
     if ep is None:
@@ -820,7 +820,7 @@ def session_remember(media, outputs):
         SES['ver'] += 1
 
 def session_groups():
-    """grupos de la sesion, el mas reciente primero"""
+    """grupos de la sesión, el más reciente primero"""
     with SES['lock']:
         return sorted(SES['groups'].values(), key=lambda x: -x['seq'])
 
@@ -884,7 +884,7 @@ def _show_modal(root, t):
     t.focus_set(); root.wait_window(t)
 
 def ask_choice(root, col, title, text, buttons):
-    """texto + botones; devuelve la clave del boton pulsado (None si se cancela o se cierra). buttons = [(clave, texto)]"""
+    """texto + botones; devuelve la clave del botón pulsado (None si se cancela o se cierra). buttons = [(clave, texto)]"""
     from tkinter import ttk
     t = _dialog(root, col, title); res = [None]
     ttk.Label(t, text=text, justify='left', wraplength=520).pack(padx=16, pady=(14, 12), anchor='w')
@@ -995,7 +995,7 @@ def session_restore_flow(root, col, log):
     return handle_group(session_groups()[0])
 
 class Tip:
-    """aviso que sale al dejar el raton quieto sobre un widget"""
+    """aviso que sale al dejar el ratón quieto sobre un widget"""
     def __init__(self, widget, text_fn, col):
         self.w, self.fn, self.col, self.tw, self.job = widget, text_fn, col, None, None
         widget.bind('<Enter>', self._enter, add='+'); widget.bind('<Leave>', self._hide, add='+'); widget.bind('<ButtonPress>', self._hide, add='+')
@@ -1039,14 +1039,14 @@ def make_floppy_images(master, col):
     return tuple(out)
 
 # ----------------------------------------------------------------------------- GUI
-LANG_NAMES = {'jpn': 'japones', 'ja': 'japones', 'eng': 'ingles', 'en': 'ingles', 'spa': 'espanol', 'es': 'espanol',
-              'fre': 'frances', 'fra': 'frances', 'ger': 'aleman', 'deu': 'aleman', 'ita': 'italiano', 'por': 'portugues',
+LANG_NAMES = {'jpn': 'japonés', 'ja': 'japonés', 'eng': 'inglés', 'en': 'inglés', 'spa': 'español', 'es': 'español',
+              'fre': 'francés', 'fra': 'francés', 'ger': 'alemán', 'deu': 'alemán', 'ita': 'italiano', 'por': 'portugués',
               'kor': 'coreano', 'chi': 'chino', 'zho': 'chino', 'rus': 'ruso', 'und': 'sin idioma', '': 'sin idioma'}
 AUTO_LABEL = "Automática (japonesa; si no hay, inglesa)"
 FMT_CHOICES = {"Igual que el original (si es ASS, también SRT)": 'auto', "Solo SRT": 'srt', "Solo ASS (editable en Aegisub / Subtitle Edit)": 'ass'}
 
 def track_label(s):
-    ch = {1: 'mono', 2: 'estereo', 6: '5.1', 8: '7.1'}.get(s['ch'], '%d canales' % s['ch'])
+    ch = {1: 'mono', 2: 'estéreo', 6: '5.1', 8: '7.1'}.get(s['ch'], '%d canales' % s['ch'])
     lang = LANG_NAMES.get(s['lang'].lower(), s['lang'])
     t = "Pista %d  |  %s  |  %s  |  %s" % (s['n'] + 1, lang, s['codec'] or '?', ch)
     if s['title']: t += "  |  " + s['title']
@@ -1135,7 +1135,7 @@ def run_gui():
             try: root.state('zoomed')
             except Exception: pass
     def abs_geometry():
-        """tamano y posicion SIEMPRE absolutos desde la izquierda/arriba (Tk puede devolver '-8' = desde el borde derecho)"""
+        """tamaño y posición SIEMPRE absolutos desde la izquierda/arriba (Tk puede devolver '-8' = desde el borde derecho)"""
         g = root.geometry(); m = re.match(r'^(\d+)x(\d+)([+-])(-?\d+)([+-])(-?\d+)$', g)
         if not m: return g
         gw, gh = int(m.group(1)), int(m.group(2)); gx, gy = int(m.group(4)), int(m.group(6))
@@ -1392,7 +1392,7 @@ def run_gui():
             except Exception:
                 pass
     def grow_log():
-        """llamar tras escribir en el registro: lo agranda y, si ya estabas abajo del todo, sigue las lineas nuevas"""
+        """llamar tras escribir en el registro: lo agranda y, si ya estabas abajo del todo, sigue las líneas nuevas"""
         if lg['pending']: return
         lg['follow'] = (not sc['on']) or cv_s.yview()[1] >= 0.99
         lg['pending'] = True; root.after_idle(_grow)
@@ -1588,25 +1588,25 @@ def run_gui():
 
 # ----------------------------------------------------------------------------- CLI
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Sincroniza subtitulos con el audio de un video (local).")
-    ap.add_argument('paths', nargs='*', help="video/audio, subtitulo, y/o carpetas (en cualquier orden)")
-    ap.add_argument('-o', '--out', help="carpeta de salida (por defecto: 'sincronizados' junto al subtitulo)")
+    ap = argparse.ArgumentParser(description="Sincroniza subtítulos con el audio de un vídeo (local).")
+    ap.add_argument('paths', nargs='*', help="vídeo/audio, subtítulo y/o carpetas (en cualquier orden)")
+    ap.add_argument('-o', '--out', help="carpeta de salida (por defecto: 'sincronizados' junto al subtítulo)")
     ap.add_argument('--lang', default='jpn', help="idioma de la pista de audio a usar (por defecto jpn)")
-    ap.add_argument('--track', type=int, help="numero de pista de audio (1 = primera); anula --lang")
+    ap.add_argument('--track', type=int, help="número de pista de audio (1 = primera); anula --lang")
     ap.add_argument('--no-snap', action='store_true', help="no ajustar inicio/fin a la voz")
     ap.add_argument('--no-cuts', action='store_true', help="no buscar saltos/cortes")
     ap.add_argument('--timeline', choices=['container', 'audio'], default='container',
                     help="container (por defecto): tiempos del MKV, como los reproduce el reproductor; audio: audio decodificado en bruto")
     ap.add_argument('--format', choices=['auto', 'srt', 'ass'], default='auto',
-                    help="formato de salida: auto (igual que el original; si es .ass genera tambien .srt), srt o ass")
+                    help="formato de salida: auto (igual que el original; si es .ass genera también .srt), srt o ass")
     ap.add_argument('--mix', action='store_true', help="usar mezcla completa en vez del canal central")
-    ap.add_argument('-r', '--recursive', action='store_true', help="buscar tambien en subcarpetas")
-    ap.add_argument('--ffmpeg-dir', help="carpeta donde estan ffmpeg y ffprobe (se recuerda para la proxima vez)")
+    ap.add_argument('-r', '--recursive', action='store_true', help="buscar también en subcarpetas")
+    ap.add_argument('--ffmpeg-dir', help="carpeta donde están ffmpeg y ffprobe (se recuerda para la próxima vez)")
     ap.add_argument('--no-fill', action='store_true', help="no buscar frases que faltan")
-    ap.add_argument('--fill-auto', action='store_true', help="anadir las frases que faltan sin preguntar (traduce con Ollama)")
-    ap.add_argument('--translator', choices=['local', 'ia', 'both'], default=None, help="como traducir las frases anadidas")
+    ap.add_argument('--fill-auto', action='store_true', help="añadir las frases que faltan sin preguntar (traduce con Ollama)")
+    ap.add_argument('--translator', choices=['local', 'ia', 'both'], default=None, help="cómo traducir las frases añadidas")
     ap.add_argument('--gui', action='store_true', help="abrir la ventana")
-    ap.add_argument('--list-tracks', action='store_true', help="listar las pistas de audio del video y salir")
+    ap.add_argument('--list-tracks', action='store_true', help="listar las pistas de audio del vídeo y salir")
     args = ap.parse_args(argv)
     if args.ffmpeg_dir:
         try: print('ffmpeg:', set_ffmpeg_dir(args.ffmpeg_dir))

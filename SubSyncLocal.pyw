@@ -1,4 +1,4 @@
-# Lanzador sin consola: doble clic aqui (o via SubSync.bat / el acceso directo)
+# Lanzador sin consola: doble clic aquí (o vía SubSync.bat / el acceso directo)
 import os, sys, subprocess, importlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 

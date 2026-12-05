@@ -1,14 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-SubSync Local - modulo "frases que faltan".
+SubSync Local - módulo "frases que faltan".
 
-Despues de sincronizar, busca tramos donde HAY VOZ en el audio y NO hay ninguna linea de subtitulo.
+Después de sincronizar, busca tramos donde HAY VOZ en el audio y NO hay ninguna línea de subtítulo.
 Solo en esos tramos (nunca en todo el episodio) pasa Whisper (el main.exe de Whisper Const-me que ya usa
 Subtitle Edit, con su mismo modelo) para saber que se dice. Si Whisper no saca texto, era musica o ruido y se ignora.
 Las frases que de verdad faltan se traducen (modelo local via Ollama y/o una IA externa por copiar-pegar)
-y se anaden al subtitulo, preguntando antes (ventana de revision) o en automatico.
+y se anaden al subtítulo, preguntando antes (ventana de revision) o en automatico.
 
-Todo en local. Este modulo se usa desde subsync.py; recibe el propio modulo subsync como parametro "S".
+Todo en local. Este módulo se usa desde subsync.py; recibe el propio módulo subsync como parametro "S".
 """
 import os, re, sys, json, time, bisect, subprocess, tempfile, shutil, urllib.request, urllib.error
 import numpy as np
@@ -87,8 +87,8 @@ def _clean(t):
     return re.sub(r'\s+', ' ', t.replace('\\N', ' ').replace('\\n', ' ')).strip()
 
 def find_gaps(S, cues, a, min_gap=0.8, pad=0.25, merge=1.2):
-    """tramos de voz (actividad > 0.5) que no tienen ninguna linea de subtitulo encima (ni dialogo ni cartel/letra).
-    Dos trozos solo se unen si entre ellos hay silencio (nunca se salta una linea que ya existe)."""
+    """tramos de voz (actividad > 0.5) que no tienen ninguna línea de subtítulo encima (ni diálogo ni cartel/letra).
+    Dos trozos solo se unen si entre ellos hay silencio (nunca se salta una línea que ya existe)."""
     n = len(a); cov = np.zeros(n + 1, dtype=bool)
     for c in cues:
         i0 = max(0, int(round((c['s'] - pad) / S.FR))); i1 = min(n, int(round((c['e'] + pad) / S.FR)) + 1)
@@ -359,7 +359,7 @@ def build_external_prompt(items, ctx):
     return "\n".join(L) + "\n"
 
 def parse_external_response(text, n):
-    """lee la respuesta de la IA: lineas '1. texto'. Devuelve {numero: texto | None (=[IGNORAR])}"""
+    """lee la respuesta de la IA: líneas '1. texto'. Devuelve {número: texto | None (=[IGNORAR])}"""
     res = {}; cur = None
     for raw in text.replace('\r', '').split('\n'):
         line = raw.strip()
@@ -443,7 +443,7 @@ def ollama_translate(cfg, it, lang, episode='', kind=None):
 
 # ----------------------------------------------------------------------------- 4. colocar las lineas nuevas
 def place_cues(accepted, cues):
-    """pone los tiempos finales de cada linea nueva sin pisar las existentes"""
+    """pone los tiempos finales de cada línea nueva sin pisar las existentes"""
     ex = sorted((c['s'], c['e']) for c in cues)
     starts = [x[0] for x in ex]
     new = []
@@ -471,7 +471,7 @@ def write_report(path, episode, items, applied_ids, note=''):
 
 # ----------------------------------------------------------------------------- 6. orquestador
 def process(S, media, stream, mode, a, cues, rep, opts, log, outdir, stem):
-    """Devuelve la lista de lineas (con las nuevas anadidas si procede). No toca nada si no faltan frases."""
+    """Devuelve la lista de líneas (con las nuevas añadidas si procede). No toca nada si no faltan frases."""
     cfg = get_cfg(S, opts)
     if not cfg['enabled']: return cues
     ranges = opts.get('fill_ranges') or []
@@ -492,7 +492,7 @@ def process(S, media, stream, mode, a, cues, rep, opts, log, outdir, stem):
         else: log("     parte sin subtítulo que se revisa: %s" % ", ".join("%s-%s" % (_mmss(g['gs']), _mmss(g['ge'])) for g in fg_))
         gaps = merge_gaps(gaps, fg_)
     if not gaps:
-        P(0.95, 'Sin frases que faltar'); log("  frases que faltan: ninguna (no hay voz sin subtítulo). Whisper no hace falta."); rep['fill'] = dict(gaps=0, found=0, added=0); return cues
+        P(0.95, 'Sin frases que falten'); log("  frases que faltan: ninguna (no hay voz sin subtítulo). Whisper no hace falta."); rep['fill'] = dict(gaps=0, found=0, added=0); return cues
     log("  %d tramos con voz y sin subtítulo: compruebo solo esos con Whisper" % len(gaps))
     ok, why = check_whisper(cfg)
     if not ok:
@@ -663,7 +663,7 @@ def _ask(col, text, parent=None, yes="Sí", no="No"):
     return bool(_box(col, text, ((yes, True), (no, False)), parent))
 
 def review_dialog(parent, items, ctx, col):
-    """Ventana de revision. Devuelve la lista de items (con apply y es) o [] si cancelas."""
+    """Ventana de revisión. Devuelve la lista de items (con apply y es) o [] si cancelas."""
     import tkinter as tk
     from tkinter import ttk, messagebox
     mode = ctx.get('mode', 'local')
@@ -881,7 +881,7 @@ def review_dialog(parent, items, ctx, col):
     return res['out']
 
 def settings_dialog(parent, S, cfg, col):
-    """Ajustes de Whisper y traduccion. Guarda en subsync_config.json y devuelve la config."""
+    """Ajustes de Whisper y traducción. Guarda en subsync_config.json y devuelve la config."""
     import tkinter as tk
     from tkinter import ttk, filedialog
     dlg = tk.Toplevel(parent); dlg.title("Ajustes - frases que faltan"); dlg.configure(bg=col['bg']); dlg.geometry("760x560"); dlg.transient(parent)
