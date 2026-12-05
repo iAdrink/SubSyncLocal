@@ -737,9 +737,285 @@ def run_jobs(paths, outdir, opts, log, recursive=False):
             def _prog(fr, txt='', i=i):
                 check_cancel(); pcb((i - 1 + min(1.0, max(0.0, fr))) / n, ("[%d/%d] %s" % (i, n, txt)) if n > 1 else txt)
             o2['prog'] = _prog
-        try: reports.append((m, sync_one(m, s_, od, o2, log)))
+        try:
+            rep_ = sync_one(m, s_, od, o2, log); reports.append((m, rep_))
+            try: session_remember(m, rep_.get('outputs'))
+            except Exception: pass          # guardar en memoria es un extra: nunca debe romper la sincronizacion
         except Exception as ex: log("  ERROR: %s" % ex)
     return reports
+
+# ----------------------------------------------------------------------------- sesion: volver a guardar lo ya procesado
+# Cada archivo que genera el programa se guarda tambien comprimido EN MEMORIA (no en disco), agrupado por serie + temporada
+# (o por titulo si es una pelicula). Si lo borras sin querer sin haber cerrado el programa, el boton del disquete lo restaura.
+import zlib, unicodedata
+SESSION_LIMIT = 50 * 1024 * 1024       # bytes ya comprimidos; al llenarse se descarta primero el grupo mas antiguo (nunca el ultimo)
+SES = dict(groups={}, seq=0, ver=0, lock=threading.Lock())
+
+def _norm_name(s):
+    s = unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode('ascii')
+    return re.sub(r'[^a-z0-9]+', '', s.lower())
+
+def _clean_title(s):
+    s = re.sub(r'\[[^\]]*\]', ' ', s)                       # [Grupo] [1080p] ...
+    s = re.sub(r'[._]+', ' ', s)
+    return re.sub(r'\s+', ' ', s).strip(' -–—_.,:;([{')
+
+def group_info(media):
+    """(clave, etiqueta) del grupo de un archivo: serie + temporada, o el titulo si no tiene numero de episodio (pelicula)"""
+    n = os.path.splitext(os.path.basename(media))[0]
+    season, ep = episode_key(media)
+    if ep is None:
+        title = _clean_title(n) or n
+        return ('t', _norm_name(title)), title
+    mk = (re.search(r'[sS]\d{1,2}[eE]\d{1,3}', n) or re.search(r'(?<!\d)\d{1,2}x\d{1,3}(?!\d)', n)
+          or re.search(r'(?<![0-9A-Za-z])\d{1,3}(?![0-9A-Za-z])', n))
+    title = _clean_title(n[:mk.start()]) if mk else ''
+    if not title:        # el nombre empieza por el episodio: uso la carpeta (saltando las de tipo 'Temporada N')
+        for part in reversed(os.path.normpath(os.path.dirname(os.path.abspath(media))).split(os.sep)[-3:]):
+            if not part or re.search(r'(?:temporada|season|saison|staffel)[\s._-]*\d', part, re.I): continue
+            title = _clean_title(part)
+            if title: break
+    title = title or _clean_title(n) or n
+    return ('s', _norm_name(title), season), title + (" · Temporada %d" % season if season is not None else "")
+
+def session_remember(media, outputs):
+    """guarda en memoria los archivos que acaba de escribir un episodio"""
+    key, label = group_info(media); items = {}
+    for p in outputs or []:
+        try:
+            with open(p, 'rb') as fh: data = fh.read()
+        except OSError:
+            continue
+        blob = zlib.compress(data, 6)
+        items[os.path.basename(p)] = dict(blob=blob, size=len(blob), dir=os.path.dirname(os.path.abspath(p)))
+    if not items: return
+    with SES['lock']:
+        g = SES['groups'].get(key)
+        if g is None: g = SES['groups'][key] = dict(key=key, label=label, items={}, folder=None, ts=0, seq=0)
+        g['items'].update(items); g['ts'] = time.time(); g['folder'] = None     # se ha vuelto a escribir en la carpeta de salida
+        SES['seq'] += 1; g['seq'] = SES['seq']
+        while len(SES['groups']) > 1 and sum(i['size'] for x in SES['groups'].values() for i in x['items'].values()) > SESSION_LIMIT:
+            del SES['groups'][min(SES['groups'].values(), key=lambda x: x['seq'])['key']]
+        SES['ver'] += 1
+
+def session_groups():
+    """grupos de la sesion, el mas reciente primero"""
+    with SES['lock']:
+        return sorted(SES['groups'].values(), key=lambda x: -x['seq'])
+
+def session_summary():
+    gs = session_groups()
+    return sum(len(g['items']) for g in gs), len(gs)
+
+def index_folder(folder, limit=60000):
+    """{nombre en minusculas: ruta} de todo lo que hay en la carpeta y sus subcarpetas"""
+    idx = {}; n = 0
+    for r, _ds, fs in os.walk(folder):
+        for f_ in fs:
+            idx.setdefault(f_.lower(), os.path.join(r, f_)); n += 1
+            if n >= limit: return idx
+    return idx
+
+def group_status(g, idx=None):
+    """({nombre: ruta} de los que existen, [nombres] de los que faltan). Con idx busca por nombre en esa carpeta; sin idx mira donde se escribio cada uno"""
+    present, missing = {}, []
+    for name, it in g['items'].items():
+        p = idx.get(name.lower()) if idx is not None else os.path.join(it['dir'], name)
+        if p and os.path.exists(p): present[name] = p
+        else: missing.append(name)
+    return present, sorted(missing)
+
+def restore_items(g, names, target=None):
+    """vuelve a escribir esos archivos; NUNCA pisa uno que ya exista. target=None: cada uno en la carpeta donde se escribio. -> (escritos, errores)"""
+    ok, errs = 0, []
+    for name in names:
+        it = g['items'].get(name)
+        if not it: continue
+        d = target or it['dir']
+        try:
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, name), 'xb') as fh: fh.write(zlib.decompress(it['blob']))
+            ok += 1
+        except FileExistsError:
+            pass
+        except OSError as ex:
+            errs.append("%s: %s" % (name, ex))
+    return ok, errs
+
+def _where(g, loc=None):
+    if loc: return loc
+    dirs = sorted({it['dir'] for it in g['items'].values()})
+    return dirs[0] if len(dirs) == 1 else "sus carpetas de salida"
+
+# ---- ventanas (solo se abren al pulsar el disquete)
+def _dialog(root, col, title):
+    import tkinter as tk
+    t = tk.Toplevel(root); t.title(title); t.configure(bg=col['bg']); t.transient(root); t.resizable(False, False)
+    return t
+
+def _show_modal(root, t):
+    t.update_idletasks()
+    x = root.winfo_rootx() + max(0, (root.winfo_width() - t.winfo_reqwidth()) // 2)
+    y = root.winfo_rooty() + max(0, (root.winfo_height() - t.winfo_reqheight()) // 3)
+    t.geometry("+%d+%d" % (x, y))
+    try: t.wait_visibility(); t.grab_set()
+    except Exception: pass
+    t.focus_set(); root.wait_window(t)
+
+def ask_choice(root, col, title, text, buttons):
+    """texto + botones; devuelve la clave del boton pulsado (None si se cancela o se cierra). buttons = [(clave, texto)]"""
+    from tkinter import ttk
+    t = _dialog(root, col, title); res = [None]
+    ttk.Label(t, text=text, justify='left', wraplength=520).pack(padx=16, pady=(14, 12), anchor='w')
+    fr = ttk.Frame(t); fr.pack(padx=16, pady=(0, 14), anchor='e')
+    def pick(k): res[0] = k; t.destroy()
+    for k, lab in buttons: ttk.Button(fr, text=lab, command=lambda k=k: pick(k)).pack(side='left', padx=(6, 0))
+    t.bind('<Escape>', lambda e: t.destroy())
+    _show_modal(root, t); return res[0]
+
+def ask_group(root, col, title, text, rows):
+    """lista de opciones [(texto, grupo)]; devuelve el grupo elegido o None"""
+    import tkinter as tk
+    from tkinter import ttk
+    t = _dialog(root, col, title); res = [None]
+    ttk.Label(t, text=text, justify='left', wraplength=520).pack(padx=16, pady=(14, 8), anchor='w')
+    lb = tk.Listbox(t, height=min(12, max(4, len(rows))), width=72, bg=col['field'], fg=col['fg'], selectbackground=col['accent'],
+                    selectforeground='#ffffff', relief='flat', highlightthickness=1, highlightbackground='#3f4147',
+                    activestyle='none', font=('Segoe UI', 10), exportselection=False)
+    for txt_, _g in rows: lb.insert('end', txt_)
+    lb.pack(padx=16, fill='x')
+    if rows: lb.selection_set(0)
+    def ok(_e=None):
+        s = lb.curselection()
+        if s: res[0] = rows[s[0]][1]; t.destroy()
+    lb.bind('<Double-Button-1>', ok); lb.bind('<Return>', ok)
+    fr = ttk.Frame(t); fr.pack(padx=16, pady=(10, 14), anchor='e')
+    ttk.Button(fr, text="Elegir", command=ok).pack(side='left'); ttk.Button(fr, text="Cancelar", command=t.destroy).pack(side='left', padx=(6, 0))
+    t.bind('<Escape>', lambda e: t.destroy())
+    _show_modal(root, t); return res[0]
+
+def session_restore_flow(root, col, log):
+    """lo que hace el disquete. log(texto) escribe en el registro; devuelve un texto corto para la barra de estado (o None)"""
+    import collections
+    from tkinter import filedialog
+    if not session_groups(): return None
+    TITLE = "Guardar de nuevo"
+    def names_txt(names, n=5):
+        return ", ".join("«%s»" % x for x in names[:n]) + (" … y %d más" % (len(names) - n) if len(names) > n else "")
+    def best_dir(present, fallback):
+        if not present: return fallback
+        return collections.Counter(os.path.dirname(p) for p in present.values()).most_common(1)[0][0]
+    def when(g): return time.strftime('%H:%M', time.localtime(g['ts']))
+    def choose_group(rows, text):
+        return ask_group(root, col, TITLE, text, rows)
+    def finish(g, missing, target, remember):
+        ok, errs = restore_items(g, missing, target)
+        if remember is not None:
+            with SES['lock']: g['folder'] = remember
+        log("Restaurados %d de %d archivos de «%s» en %s" % (ok, len(g['items']), g['label'], target or _where(g)))
+        for e in errs: log("  ERROR: " + e)
+        if ok: return "Restaurados %d archivos de «%s»" % (ok, g['label'])
+        return "No se ha podido restaurar nada" if errs else "No faltaba nada"
+    def handle_group(g):
+        loc = g.get('folder'); idx = index_folder(loc) if (loc and os.path.isdir(loc)) else None
+        present, missing = group_status(g, idx)
+        total = len(g['items']); where = _where(g, loc if idx is not None else None)
+        if missing:
+            text = "«%s»\nFaltan %d de %d archivos en %s:\n%s" % (g['label'], len(missing), total, where, names_txt(missing))
+            btns = [('here', "Restaurar aquí"), ('other', "Están en otra carpeta…"), ('group', "Otra tanda…"), (None, "Cancelar")]
+        else:
+            text = "«%s»\nLos %d archivos están en %s. No falta ninguno." % (g['label'], total, where)
+            btns = [('other', "Están en otra carpeta…"), ('group', "Otra tanda…"), (None, "Cerrar")]
+        k = ask_choice(root, col, TITLE, text, btns)
+        if k == 'here':
+            target = (best_dir(present, loc) if idx is not None else None)
+            return finish(g, missing, target, None)
+        if k == 'other': return other_folder(g)
+        if k == 'group':
+            rows = [("%s  ·  %d archivos  ·  %s" % (x['label'], len(x['items']), when(x)), x) for x in session_groups()]
+            g2 = choose_group(rows, "¿De qué tanda quieres restaurar archivos?")
+            return handle_group(g2) if g2 else None
+        return None
+    def other_folder(g0):
+        init = g0.get('folder') or next((it['dir'] for it in g0['items'].values() if os.path.isdir(it['dir'])), None)
+        d = filedialog.askdirectory(parent=root, title="Carpeta donde están ahora los archivos", initialdir=init or None, mustexist=True)
+        if not d: return None
+        d = os.path.normpath(d); idx = index_folder(d)
+        found = []
+        for g in session_groups():
+            present, missing = group_status(g, idx)
+            if present: found.append((g, present, missing))
+        if not found:
+            k = ask_choice(root, col, TITLE, "Ningún archivo de esta sesión está en:\n%s\n\nSi has borrado todos los de una tanda, elígela y la restauro en esa carpeta." % d,
+                           [('pick', "Elegir la tanda…"), (None, "Cancelar")])
+            if k != 'pick': return None
+            rows = [("%s  ·  %d archivos  ·  %s" % (x['label'], len(x['items']), when(x)), x) for x in session_groups()]
+            g = choose_group(rows, "¿De qué tanda son los archivos?")
+            if not g: return None
+            present, missing = {}, sorted(g['items'])
+        else:
+            incomplete = [r for r in found if r[2]]
+            if not incomplete:
+                ask_choice(root, col, TITLE, "En esa carpeta no falta ninguno de los archivos de la sesión que hay allí (%d tandas)." % len(found), [(None, "Cerrar")])
+                return "No faltaba nada"
+            incomplete.sort(key=lambda r: (-len(r[1]), -r[0]['seq']))
+            if len(incomplete) == 1 or len(incomplete[0][1]) > len(incomplete[1][1]):
+                g, present, missing = incomplete[0]
+            else:
+                rows = [("%s  ·  en la carpeta %d de %d  ·  faltan %d" % (r[0]['label'], len(r[1]), len(r[0]['items']), len(r[2])), r[0]) for r in incomplete]
+                g = choose_group(rows, "Hay varias tandas incompletas en esa carpeta. ¿Cuál quieres restaurar?")
+                if not g: return None
+                present, missing = next((r[1], r[2]) for r in incomplete if r[0] is g)
+        target = best_dir(present, d)
+        text = "«%s»\nEn esa carpeta están %d de %d archivos.\nFaltan: %s" % (g['label'], len(g['items']) - len(missing), len(g['items']), names_txt(missing))
+        text += "\n\nSe restaurarán en:\n%s" % target
+        if ask_choice(root, col, TITLE, text, [('yes', "Restaurar"), (None, "Cancelar")]) != 'yes': return None
+        return finish(g, missing, target, target)
+    return handle_group(session_groups()[0])
+
+class Tip:
+    """aviso que sale al dejar el raton quieto sobre un widget"""
+    def __init__(self, widget, text_fn, col):
+        self.w, self.fn, self.col, self.tw, self.job = widget, text_fn, col, None, None
+        widget.bind('<Enter>', self._enter, add='+'); widget.bind('<Leave>', self._hide, add='+'); widget.bind('<ButtonPress>', self._hide, add='+')
+    def _enter(self, _e=None):
+        self._hide(); self.job = self.w.after(450, self._show)
+    def _show(self):
+        import tkinter as tk
+        self.job = None
+        try: text = self.fn()
+        except Exception: return
+        if not text: return
+        t = self.tw = tk.Toplevel(self.w); t.wm_overrideredirect(True)
+        try: t.attributes('-topmost', True)
+        except Exception: pass
+        tk.Label(t, text=text, justify='left', bg=self.col['field'], fg=self.col['fg'], relief='solid', bd=1, padx=8, pady=5, font=('Segoe UI', 9)).pack()
+        t.update_idletasks()
+        x = self.w.winfo_rootx() + self.w.winfo_width() - t.winfo_reqwidth(); y = self.w.winfo_rooty() + self.w.winfo_height() + 6
+        t.geometry("+%d+%d" % (max(0, x), y))
+    def _hide(self, _e=None):
+        if self.job:
+            try: self.w.after_cancel(self.job)
+            except Exception: pass
+            self.job = None
+        if self.tw:
+            try: self.tw.destroy()
+            except Exception: pass
+            self.tw = None
+
+# icono del disquete 20x20: 'c' = color del dibujo, 'b' = color del fondo del boton
+FLOPPY_OPS = [('c', 2, 2, 18, 18), ('b', 15, 2, 18, 3), ('b', 16, 3, 18, 4), ('b', 17, 4, 18, 5),     # cuerpo y esquina cortada
+              ('b', 5, 3, 14, 8), ('c', 10, 4, 12, 7),                                              # chapa metalica con su ranura
+              ('b', 4, 11, 16, 17)]                                                                 # etiqueta
+def make_floppy_images(master, col):
+    """(encendido, apagado): el encendido es blanco sobre el color de acento; el apagado, gris sobre el fondo del panel"""
+    import tkinter as tk
+    out = []
+    for c, b in (('#ffffff', col['accent']), ('#6b6f76', col['panel'])):
+        im = tk.PhotoImage(master=master, width=20, height=20); im.put(b, to=(0, 0, 20, 20))
+        for k, x0, y0, x1, y1 in FLOPPY_OPS: im.put(c if k == 'c' else b, to=(x0, y0, x1, y1))
+        out.append(im)
+    return tuple(out)
 
 # ----------------------------------------------------------------------------- GUI
 LANG_NAMES = {'jpn': 'japones', 'ja': 'japones', 'eng': 'ingles', 'en': 'ingles', 'spa': 'espanol', 'es': 'espanol',
@@ -773,6 +1049,8 @@ def apply_dark(root):
     st.map('Accent.TButton', background=[('active', accent2), ('pressed', accent), ('disabled', panel)], foreground=[('disabled', muted)])
     st.configure('Stop.TButton', background='#9c4a4e', foreground='#ffffff', padding=(18, 8), font=('Segoe UI', 10, 'bold'))
     st.map('Stop.TButton', background=[('active', '#b0585d'), ('pressed', '#9c4a4e'), ('disabled', panel)], foreground=[('disabled', muted)])
+    st.configure('Floppy.TButton', background=accent, padding=(9, 6))     # disquete: se ilumina con el color de acento cuando hay algo que restaurar
+    st.map('Floppy.TButton', background=[('active', accent2), ('pressed', accent), ('disabled', panel)])
     st.configure('TCheckbutton', background=bg, foreground=fg, indicatorcolor=field, indicatorbackground=field)
     st.map('TCheckbutton', background=[('active', bg)], indicatorcolor=[('selected', accent), ('pressed', accent2)])
     st.configure('TCombobox', fieldbackground=field, background=panel, foreground=fg, arrowcolor=fg, bordercolor=border,
@@ -1037,7 +1315,19 @@ def run_gui():
         refresh_ffmpeg(); state['probing'] = None; refresh_tracks()
     ttk.Button(fr_ff, text="Buscar ffmpeg…", command=pick_ffmpeg).grid(row=0, column=1, padx=(8, 0))
 
-    btn = ttk.Button(f, text="Sincronizar", style='Accent.TButton'); btn.grid(row=nxt(), column=0, sticky='ew', pady=(12, 6))
+    bfr = ttk.Frame(f); bfr.grid(row=nxt(), column=0, sticky='ew', pady=(12, 6)); bfr.columnconfigure(0, weight=1)
+    btn = ttk.Button(bfr, text="Sincronizar", style='Accent.TButton'); btn.grid(row=0, column=0, sticky='ew')
+    # disquete: vuelve a guardar los archivos de esta sesion que hayas borrado sin querer (apagado hasta que haya algo guardado)
+    img_on, img_off = make_floppy_images(root, col)
+    fl = ttk.Button(bfr, style='Floppy.TButton', image=img_off, takefocus=False); fl.grid(row=0, column=1, sticky='ns', padx=(6, 0))
+    fl.state(['disabled'])
+    def floppy_tip():
+        n, g = session_summary()
+        head = "Guardar de nuevo los archivos procesados"
+        if state.get('running'): return head + "\n(disponible cuando termine la sincronización)"
+        if not n: return head + "\n(todavía no hay nada guardado en esta sesión)"
+        return head + "\nSesión: %d archivos en %d %s" % (n, g, 'tanda' if g == 1 else 'tandas')
+    Tip(fl, floppy_tip, col)
     # el progreso va junto al registro (debajo del borde que se arrastra), para verlo siempre aunque el registro se amplie
     bottom = ttk.Frame(f); bottom.grid(row=nxt(), column=0, sticky='ew', pady=(0, 6)); bottom.columnconfigure(0, weight=1)
     pfr = ttk.Frame(bottom); pfr.pack(fill='x', pady=(0, 6)); pfr.columnconfigure(0, weight=1)
@@ -1178,10 +1468,27 @@ def run_gui():
         except Exception as ex:
             log("ERROR: %s" % ex)
         q.put(None)
+    def refresh_floppy():
+        state['sesver'] = SES['ver']
+        on = session_summary()[0] > 0 and not state.get('running')
+        fl.configure(image=img_on if on else img_off); fl.state(['!disabled'] if on else ['disabled'])
+    def floppy():
+        if state.get('running'): return
+        fl.state(['disabled'])                      # sin doble clic mientras hay ventanas abiertas
+        def wlog(m): txt.insert('end', m + '\n'); grow_log()
+        try:
+            msg = session_restore_flow(root, col, wlog)
+            if msg: v_ptxt.set(msg)
+        except Exception as ex:
+            wlog("Error al volver a guardar: %s" % ex)
+        finally:
+            refresh_floppy()
+    fl.configure(command=floppy)
     def set_running(on):
+        state['running'] = on
         if on: btn.configure(text="Parar", style='Stop.TButton', command=stop)
         else: btn.configure(text="Sincronizar", style='Accent.TButton', command=start)
-        btn.state(['!disabled'])
+        btn.state(['!disabled']); refresh_floppy()
     def stop():
         CANCEL.set(); btn.configure(text="Parando…"); btn.state(['disabled']); v_ptxt.set("Parando…")
         txt.insert('end', "\nParando el proceso…\n"); grow_log()
@@ -1253,6 +1560,7 @@ def run_gui():
                     txt.insert('end', m + '\n'); grow_log()
         except queue.Empty:
             pass
+        if state.get('sesver') != SES['ver']: refresh_floppy()
         root.after(150, poll)
     btn.configure(command=start)
     refresh_ffmpeg(); on_resize(); show_pairs(); poll(); root.mainloop()

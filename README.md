@@ -32,6 +32,13 @@ programa convierte la voz a esa línea de tiempo antes de alinear (opción «Tie
 - Avisos de fiabilidad al terminar cada episodio (poca coincidencia, desfase poco claro, tramos con desfase residual).
 - Arrastrar y soltar dentro de la ventana (opcional, con `tkinterdnd2`).
 - Uso por **línea de comandos** además de la ventana.
+- **Disquete (volver a guardar)**: a la derecha de «Sincronizar». Si borras por error un subtítulo ya sincronizado sin haber
+  cerrado el programa, el disquete lo restaura, idéntico al original y sin volver a procesar el audio. Mientras no hay nada
+  guardado está apagado y se ilumina al terminar la primera sincronización; al dejar el ratón encima explica qué es.
+  Al pulsarlo mira la carpeta de salida y avisa de lo que falta; si lo has movido a otra carpeta, eliges dónde está y
+  restaura solo lo que falta (buscando también en subcarpetas). Nunca sobrescribe un archivo que ya exista.
+  Guarda toda la sesión en memoria (comprimido, hasta 50 MB; no se escribe nada en disco) agrupada **por serie y temporada**
+  (una película es su propio grupo), con la opción «Otra tanda…» para elegir otra. Al cerrar el programa se pierde.
 - Botón **Parar**: el mismo botón de «Sincronizar» se vuelve rojo mientras trabaja y corta el proceso (también mata
   ffmpeg y Whisper). Cerrar la ventana con la cruz tampoco deja procesos huérfanos.
 - La ventana de **frases que faltan** oculta por defecto los sonidos y onomatopeyas que Whisper detecta (`(爆発音)`,
