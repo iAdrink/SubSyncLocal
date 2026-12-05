@@ -1166,6 +1166,12 @@ def run_gui():
         save_geometry(); root.destroy()
     root.protocol("WM_DELETE_WINDOW", on_close)
     col = apply_dark(root)
+    try:
+        import taskbar; TB = taskbar.TaskbarProgress(root)     # progreso en el icono de la barra de tareas
+    except Exception:
+        class _NoTB:
+            def __getattr__(self, n): return lambda *a, **k: None
+        TB = _NoTB()
     v_media = tk.StringVar(); v_sub = tk.StringVar(); v_out = tk.StringVar(); v_lang = tk.StringVar(value='jpn')
     v_track = tk.StringVar(value=AUTO_LABEL); v_fmt = tk.StringVar(value=list(FMT_CHOICES)[0])
     v_snap = tk.BooleanVar(value=True); v_cuts = tk.BooleanVar(value=True); v_mix = tk.BooleanVar(value=False)
@@ -1553,7 +1559,7 @@ def run_gui():
         try:
             c_ = load_config(); c_['out_dir'] = v_out.get().strip(); save_config(c_)
         except Exception: pass
-        pb.configure(value=0); v_pct.set("0 %"); v_ptxt.set("Empezando…")
+        pb.configure(value=0); v_pct.set("0 %"); v_ptxt.set("Empezando…"); TB.working()
         CANCEL.clear(); set_running(True)
         nb.select(tab_log)
         threading.Thread(target=worker, args=(opts, paths, v_out.get().strip() or None, v_rec.get()), daemon=True).start()
@@ -1562,7 +1568,7 @@ def run_gui():
             while True:
                 m = q.get_nowait()
                 if m is None:
-                    set_running(False)
+                    set_running(False); TB.clear()
                     if CANCEL.is_set():
                         pb.configure(value=0); v_pct.set("0 %"); v_ptxt.set("Cancelado")
                     else:
@@ -1570,7 +1576,7 @@ def run_gui():
                         v_ptxt.set("Terminado")
                     root.title("SubSync Local")
                 elif isinstance(m, tuple) and m[0] == 'prog':
-                    pct = int(round(max(0.0, min(1.0, m[1])) * 100)); pb.configure(value=pct); v_pct.set("%d %%" % pct); v_ptxt.set(m[2]); root.title("SubSync Local - %d %%" % pct)
+                    pct = int(round(max(0.0, min(1.0, m[1])) * 100)); pb.configure(value=pct); v_pct.set("%d %%" % pct); v_ptxt.set(m[2]); root.title("SubSync Local - %d %%" % pct); TB.percent(pct)
                 elif isinstance(m, tuple) and m[0] == 'tracks':
                     _, path, single, streams = m
                     labels = [track_label(x) for x in streams]
@@ -1583,9 +1589,11 @@ def run_gui():
                     txt.insert('end', "Pistas de audio en %s: %d\n" % (os.path.basename(path), len(streams))); grow_log()
                 elif isinstance(m, tuple) and m[0] == 'review':
                     _, items, ctx, rq = m
+                    TB.paused()                      # amarillo mientras espera tu respuesta
                     try: rq.put(FG.review_dialog(root, items, ctx, col))
                     except Exception as ex:
                         txt.insert('end', "Error en la ventana de revisión: %s\n" % ex); rq.put([])
+                    TB.resume()
                 elif isinstance(m, tuple) and m[0] == 'tracks_err':
                     txt.insert('end', "No he podido leer las pistas de audio: %s\n" % m[1]); grow_log()
                 else:

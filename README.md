@@ -32,6 +32,7 @@ programa convierte la voz a esa línea de tiempo antes de alinear (opción «Tie
 - **Formato de salida**: igual que el original, solo SRT o solo ASS (conserva cursiva, negrita, subrayado y color).
 - Avisos de fiabilidad al terminar cada episodio (poca coincidencia, desfase poco claro, tramos con desfase residual).
 - Arrastrar y soltar dentro de la ventana (opcional, con `tkinterdnd2`).
+- **Progreso en la barra de tareas de Windows**: el botón del programa muestra la barra verde con el porcentaje (amarillo si espera tu respuesta en la ventana de revisión), igual que qBittorrent o JDownloader. Sin dependencias extra.
 - Uso por **línea de comandos** además de la ventana.
 - **Disquete (volver a guardar)**: a la derecha de «Sincronizar». Si borras por error un subtítulo ya sincronizado sin haber
   cerrado el programa, el disquete lo restaura, idéntico al original y sin volver a procesar el audio. Mientras no hay nada
