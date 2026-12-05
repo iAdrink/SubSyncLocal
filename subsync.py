@@ -99,21 +99,6 @@ def load_ass(path):
 def load_subs(path):
     return load_ass(path) if path.lower().endswith(('.ass', '.ssa')) else load_srt(path)
 
-def fix_durations(cues, log=None):
-    """arregla lineas con fin anterior (o casi igual) al inicio: MKVToolNix y los reproductores las descartan.
-    Les da una duracion segun la longitud del texto, sin pisar la linea siguiente. Devuelve cuantas arreglo."""
-    order = sorted(range(len(cues)), key=lambda i: cues[i]['s']); n = 0
-    for k, i in enumerate(order):
-        c = cues[i]
-        if c['e'] - c['s'] >= (0.05 if not c.get('sign') else 0.0001): continue
-        dur = 0.5 if c.get('sign') else max(0.7, min(4.0, 0.06 * len(c['text'].strip())))
-        e = c['s'] + dur
-        nxt = next((cues[j]['s'] for j in order[k + 1:] if cues[j]['s'] > c['s'] + 0.001), None)
-        if nxt is not None and e > nxt - 0.02: e = max(c['s'] + 0.3, nxt - 0.02)
-        c['e'] = e; n += 1
-    if n and log: log("  %d línea(s) tenían el final antes del inicio (o casi): corregidas para que no las descarte MKVToolNix." % n)
-    return n
-
 def write_srt(path, cues):
     out = []
     n = 0
@@ -641,7 +626,6 @@ def sync_one(media, sub, outdir, opts, log):
         cues = fillgaps.process(sys.modules[__name__], media, st, mode, a, cues, rep, opts, log, outdir, stem)
     except ImportError:
         pass
-    fix_durations(cues, log)
     P(0.97, 'Guardando archivos')
     outs = []
     fmt = (opts.get('fmt') or 'auto').lower()

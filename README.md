@@ -32,7 +32,6 @@ programa convierte la voz a esa línea de tiempo antes de alinear (opción «Tie
 - **Formato de salida**: igual que el original, solo SRT o solo ASS (conserva cursiva, negrita, subrayado y color).
 - Avisos de fiabilidad al terminar cada episodio (poca coincidencia, desfase poco claro, tramos con desfase residual).
 - Arrastrar y soltar dentro de la ventana (opcional, con `tkinterdnd2`).
-- Al guardar, las líneas cuyo final queda antes (o casi igual) que su inicio se corrigen automáticamente: MKVToolNix y los reproductores las descartan ("la siguiente línea será omitida").
 - **Progreso en la barra de tareas de Windows**: el botón del programa muestra la barra verde con el porcentaje (amarillo si espera tu respuesta en la ventana de revisión), igual que qBittorrent o JDownloader. Sin dependencias extra.
 - En la ventana de **frases que faltan** puedes seleccionar varias líneas arrastrando con el ratón (o con Mayús/Ctrl) y usar «Marcar»/«Desmarcar» solo sobre esa selección (con 0 o 1 líneas seleccionadas actúan sobre todas); la barra espaciadora también marca o desmarca la selección.
 - Uso por **línea de comandos** además de la ventana.
