@@ -542,8 +542,11 @@ def snap(S, E, text_len, sign, a, pre=0.04, post=0.12, cov_min=0.25):
         if E[i] - S[i] < 0.3: E[i] = S[i] + max(0.3, min(0.7, 0.06 * text_len[i]))
     return S, E, snapped
 
-def local_offsets(S, E, sign, a, win=150, R=3.0):
-    ca = cum(a); res = []; T = E.max()
+def local_offsets(S, E, sign, a, win=150, R=3.0, min_prominence=0.10):
+    """desfase residual por ventanas de 150 s: [(inicio de la ventana, desfase)], y cuantas ventanas se ignoran.
+    Una ventana solo cuenta si de verdad hay voz que apoye su mejor desfase (el pico destaca sobre el resto de desfases
+    probados). Sin eso -carteles, rotulos, musica, creditos- el \"mejor\" desfase es ruido y daba avisos falsos."""
+    ca = cum(a); res = []; skipped = 0; T = E.max()
     for w0 in range(0, int(T), win):
         idx = [i for i in range(len(S)) if w0 <= S[i] < w0 + win and not sign[i]]
         if len(idx) < 8: continue
@@ -552,8 +555,10 @@ def local_offsets(S, E, sign, a, win=150, R=3.0):
         for j in range(len(idx)):
             t0 = s[j] + offs; t1 = e[j] + offs
             tot += seg_int(ca, t0, t1) - 0.45 * (e[j] - s[j])
-        res.append(float(offs[int(tot.argmax())]))
-    return res
+        dur = float((e - s).sum())
+        if dur <= 0 or (tot.max() - np.median(tot)) / dur < min_prominence: skipped += 1; continue
+        res.append((float(w0), float(offs[int(tot.argmax())])))
+    return res, skipped
 
 # ----------------------------------------------------------------------------- pipeline
 def align_cues(cues, a, log, do_snap=True, allow_cuts=True):
@@ -574,15 +579,18 @@ def align_cues(cues, a, log, do_snap=True, allow_cuts=True):
     if do_snap: S3, E3, nsn = snap(S2, E2, tl, sign, a)
     else: S3, E3 = S2, E2
     covf = float(np.median(coverage(S3, E3, a)[use]))
-    after = local_offsets(S3, E3, sign, a)
+    after, skipped_w = local_offsets(S3, E3, sign, a)
     for i, c in enumerate(cues): c['s'] = float(S3[i]); c['e'] = float(E3[i])
     rep = dict(rho=float(rho), d0=float(d0), peak_ratio=float(peak), cov_orig=cov0, cov_final=covf, snapped=int(nsn),
-               n=len(cues), residual_max=float(max([abs(x) for x in after])) if after else None,
+               n=len(cues), residual_max=float(max([abs(x[1]) for x in after])) if after else None,
+               residual_at=float(max(after, key=lambda x: abs(x[1]))[0]) if after else None, skipped_windows=int(skipped_w),
                jump_segments=int(1 + np.sum(np.abs(np.diff(off)) > 2.0)) if len(off) else 1)
     warn = []
     if covf < 0.45: warn.append("Poca coincidencia con la voz (%.0f %%). Revisa la pista de audio (--lang / --track) o prueba --mix." % (covf * 100))
     if peak < 1.3 and rep['jump_segments'] == 1: warn.append("El desfase global no es claro (pico/segundo = %.1f). Resultado poco fiable." % peak)
-    if rep['residual_max'] is not None and rep['residual_max'] > 0.3: warn.append("Quedan tramos con desfase > 0.3 s: revísalos.")
+    if rep['residual_max'] is not None and rep['residual_max'] > 0.3:
+        t_ = int(rep['residual_at']); warn.append("Quedan tramos con desfase > 0.3 s (el peor, %.1f s, en la ventana que empieza en %d:%02d:%02d): revísalos."
+                                                  % (rep['residual_max'], t_ // 3600, (t_ % 3600) // 60, t_ % 60))
     rep['warnings'] = warn
     return cues, rep
 
@@ -608,6 +616,7 @@ def sync_one(media, sub, outdir, opts, log):
     # resumen y avisos de la sincronizacion ANTES de buscar frases que faltan: ese paso puede remitir a ellos ("avisos de arriba")
     log("  cobertura de voz %.0f %% -> %.0f %% | bordes ajustados: %d/%d | desfase residual máx. %.2f s" % (
         rep['cov_orig'] * 100, rep['cov_final'] * 100, rep['snapped'], rep['n'], rep['residual_max'] or 0))
+    if rep['skipped_windows']: log("  (%d tramos de 2,5 min sin voz suficiente no se han usado para medir el desfase: carteles, música, créditos…)" % rep['skipped_windows'])
     for w in rep['warnings']: log("  AVISO: " + w)
     P(0.50, 'Alineado')
     os.makedirs(outdir, exist_ok=True)
