@@ -472,7 +472,7 @@ def fit_global(S, E, a, log):
     second = float(tot[far].max()) if far.any() else 0.0
     peak_ratio = best[0] / max(second, 1e-6) if best[0] > 0 else 0.0
     rho0, d0 = best[1], best[2]
-    log("  búsqueda amplia: velocidad x%.5f, desfase %+.1f s (pico/segundo pico = %.1f)" % (1 + rho0, d0, peak_ratio))
+    log("  búsqueda amplia: velocidad x%.5f, desfase %+.1f s (pico/segundo pico = %s)" % (1 + rho0, d0, ">999" if peak_ratio > 999 else "%.1f" % peak_ratio))
     # fino 1
     bestf = (-1e18, rho0, d0)
     offs = np.arange(d0 - 1.5, d0 + 1.5 + 1e-9, 0.02)
@@ -582,7 +582,7 @@ def align_cues(cues, a, log, do_snap=True, allow_cuts=True):
     warn = []
     if covf < 0.45: warn.append("Poca coincidencia con la voz (%.0f %%). Revisa la pista de audio (--lang / --track) o prueba --mix." % (covf * 100))
     if peak < 1.3 and rep['jump_segments'] == 1: warn.append("El desfase global no es claro (pico/segundo = %.1f). Resultado poco fiable." % peak)
-    if rep['residual_max'] is not None and rep['residual_max'] > 0.3: warn.append("Quedan tramos con desfase > 0.3 s: revisalos.")
+    if rep['residual_max'] is not None and rep['residual_max'] > 0.3: warn.append("Quedan tramos con desfase > 0.3 s: revísalos.")
     rep['warnings'] = warn
     return cues, rep
 
@@ -605,6 +605,10 @@ def sync_one(media, sub, outdir, opts, log):
         a = to_container_timeline(a, packet_pts(media, st['n']), log)
     P(0.34, 'Alineando subtítulo')
     cues, rep = align_cues(cues, a, log, opts.get('snap', True), opts.get('cuts', True))
+    # resumen y avisos de la sincronizacion ANTES de buscar frases que faltan: ese paso puede remitir a ellos ("avisos de arriba")
+    log("  cobertura de voz %.0f %% -> %.0f %% | bordes ajustados: %d/%d | desfase residual máx. %.2f s" % (
+        rep['cov_orig'] * 100, rep['cov_final'] * 100, rep['snapped'], rep['n'], rep['residual_max'] or 0))
+    for w in rep['warnings']: log("  AVISO: " + w)
     P(0.50, 'Alineado')
     os.makedirs(outdir, exist_ok=True)
     stem = os.path.splitext(os.path.basename(media))[0]
@@ -626,9 +630,7 @@ def sync_one(media, sub, outdir, opts, log):
         outs.append(p)
     if want_srt:
         p = os.path.join(outdir, stem + '.srt'); write_srt(p, [c for c in cues]); outs.append(p)
-    log("  cobertura de voz %.0f %% -> %.0f %% | bordes ajustados: %d/%d | desfase residual máx. %.2f s | %.0f s" % (
-        rep['cov_orig'] * 100, rep['cov_final'] * 100, rep['snapped'], rep['n'], rep['residual_max'] or 0, time.time() - t0))
-    for w in rep['warnings']: log("  AVISO: " + w)
+    log("  tiempo total: %.0f s" % (time.time() - t0))
     for p in outs: log("  -> " + p)
     rep['outputs'] = outs
     P(1.0, 'Episodio terminado')
