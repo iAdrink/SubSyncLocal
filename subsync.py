@@ -677,6 +677,19 @@ def plan_pairs(medias, subs):
         notes = ""
         if len(cand) > 1: notes = "hay %d subtitulos candidatos; uso este (otros: %s)" % (len(cand), ', '.join(os.path.basename(c) for c in cand[1:3]))
         pairs.append((m, cand[0], notes)); used.add(cand[0])
+    # Sin numero de episodio (peliculas, etc.): si solo queda un video y un subtitulo se emparejan; si hay varios, por parecido de nombre
+    left_m = [m for m in no_sub if episode_key(m)[1] is None]
+    left_s = [s_ for s_ in subs if s_ not in used]
+    if left_m and left_s:
+        if len(left_m) == 1 and len(left_s) == 1:
+            pairs.append((left_m[0], left_s[0], "sin numero de episodio: unico video y unico subtitulo")); used.add(left_s[0]); no_sub.remove(left_m[0])
+        else:
+            import difflib
+            def _norm(x): return re.sub(r'[^a-z0-9]+', ' ', os.path.splitext(os.path.basename(x))[0].lower()).strip()
+            scored = sorted(((difflib.SequenceMatcher(None, _norm(m), _norm(s_)).ratio(), m, s_) for m in left_m for s_ in left_s), reverse=True)
+            for r, m, s_ in scored:
+                if r < 0.6 or m not in no_sub or s_ in used: continue
+                pairs.append((m, s_, "sin numero de episodio: emparejado por parecido de nombre (%.0f %%)" % (r * 100))); used.add(s_); no_sub.remove(m)
     return dict(pairs=pairs, no_sub=no_sub, no_media=[s_ for s_ in subs if s_ not in used], ignored=ignored)
 
 def pair_files(medias, subs):
